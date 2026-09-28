@@ -1,4 +1,4 @@
-> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `9e487de`. Edit it there, not here.
+> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `ad853be`. Edit it there, not here.
 
 # Architecture
 
@@ -9,21 +9,22 @@ as the sole path to disk. Everything else is Compose reacting to a `StateFlow`.
 
 | Module | What's in it |
 |---|---|
-| `shared/` | Code that doesn't depend on Android, built for both Android and WebAssembly (Kotlin Multiplatform): the board model (`model/`), the repositories (`data/`), `BoardViewModel` and `BoardSettingsActions`, the `Player`/`Recorder`/`Speaker`/`MediaVolume` interfaces (`audio/`), and the whole Compose UI (`ui/`), with its fonts as Compose Resources (`composeResources/font/`). |
+| `shared/` | Code that doesn't depend on Android, built for Android, WebAssembly and iOS (Kotlin Multiplatform): the board model (`model/`), the repositories (`data/`), `BoardViewModel` and `BoardSettingsActions`, the `Player`/`Recorder`/`Speaker`/`MediaVolume` interfaces (`audio/`), and the whole Compose UI (`ui/`), with its fonts as Compose Resources (`composeResources/font/`). |
 | `web/` | The web app: `main()` (`WebMain.kt`), the browser's audio and speech (`WebAudioPlayer` on Web Audio, `WebRecorder` on MediaRecorder, `WebSpeaker` on speechSynthesis), and `index.html`. It serves the TTS board from `presets/` as `boards/tts-care-board.zip`. |
 | `app/` | The Android app: `MainActivity`, `BoardViewModelFactory`, the audio and speech implementations (`SoundPlayer`, `AudioRecorder`, `TtsSpeaker`, `AndroidMediaVolume`), the manifest, launcher icons and built-in board assets. It uses `shared` like any other library. |
+| `ios/` | The iOS app (#266): `MainViewController()` (the screen the Swift shell in `ios/app/` shows), and iOS's audio and speech (`IosAudioPlayer` on AVAudioPlayer, `IosRecorder` on AVAudioRecorder with the end trim, `IosSpeaker` on AVSpeechSynthesizer, `IosMediaVolume`), built as the `SoundboardKit` framework. `ios/app/project.yml` is the Xcode project as an XcodeGen spec. It only builds on macOS: the **iOS** workflow builds it, runs it on a simulated iPhone and screenshots it. It ships the TTS board, as the web does. |
 
 `shared`'s common code has no Android or Compose dependencies. Keep it that way:
 anything that needs a platform goes behind one of the small interfaces in
 `shared/.../data/Storage.kt`, with an implementation per platform:
 
-| Interface | What it is | Android implementation | Web implementation (`shared/src/wasmJsMain`) |
-|---|---|---|---|
-| `FileStore` | App-private files by relative path (`board.json`, `sounds/<name>`) | `FileSystemStore(filesDir)` (`shared/src/androidMain`) | `OpfsFileStore`, the browser's origin-private file system |
-| `ZipCodec` | Reads/writes zip archives (backups, built-in boards) | `JavaZipCodec`, on `java.util.zip` (`shared/src/androidMain`) | `FflateZipCodec`, on the `fflate` npm package |
-| `PickedFile` / `SaveTarget` | A file the user picked to open / somewhere they picked to save | `UriPickedFile` / `UriSaveTarget`, on content URIs (`shared/src/androidMain/.../data/AndroidStorage.kt`) | `BrowserPickedFile` / `DownloadSaveTarget`: a file chooser, and a download |
-| `BundledBoards` | The built-in board zips packaged with the build | `AssetBundledBoards`, on APK assets (same file) | `WebBundledBoards`, fetched from next to the page |
-| `KeyValueStore` | Small device-local settings (`DevicePreferences`) | `SharedPreferencesStore` (same file) | `LocalStorageKeyValueStore` |
+| Interface | What it is | Android implementation | Web implementation (`shared/src/wasmJsMain`) | iOS implementation (`shared/src/iosMain`) |
+|---|---|---|---|---|
+| `FileStore` | App-private files by relative path (`board.json`, `sounds/<name>`) | `FileSystemStore(filesDir)` (`shared/src/androidMain`) | `OpfsFileStore`, the browser's origin-private file system | `IosFileStore`, on a directory in Application Support |
+| `ZipCodec` | Reads/writes zip archives (backups, built-in boards) | `JavaZipCodec`, on `java.util.zip` (`shared/src/androidMain`) | `FflateZipCodec`, on the `fflate` npm package | `IosZipCodec`: the zip structure in Kotlin, zlib for inflating and checksums; writes entries stored |
+| `PickedFile` / `SaveTarget` | A file the user picked to open / somewhere they picked to save | `UriPickedFile` / `UriSaveTarget`, on content URIs (`shared/src/androidMain/.../data/AndroidStorage.kt`) | `BrowserPickedFile` / `DownloadSaveTarget`: a file chooser, and a download | `IosPickedFile` / `IosSaveTarget`: the Files picker, which also asks where a saved file goes |
+| `BundledBoards` | The built-in board zips packaged with the build | `AssetBundledBoards`, on APK assets (same file) | `WebBundledBoards`, fetched from next to the page | `IosBundledBoards`, from the app bundle |
+| `KeyValueStore` | Small device-local settings (`DevicePreferences`) | `SharedPreferencesStore` (same file) | `LocalStorageKeyValueStore` | `UserDefaultsKeyValueStore` |
 
 Web storage is private to the site and survives reloads, but the browser may clear
 it under storage pressure unless it grants persistent storage (`WebMain` asks); a
@@ -38,7 +39,10 @@ the screen on, the back gesture, whether the window is in landscape, dynamic
 color, and the condensed label font. On Android each is the code that used to be
 inline in the screen (`Platform.android.kt`); on the web (`Platform.wasmJs.kt`)
 the pickers are a file chooser, saving is a download, keep-screen-on is a Wake
-Lock, and there's no back gesture or dynamic color to follow. The app version shown in the menu is
+Lock, and there's no back gesture or dynamic color to follow. On iOS
+(`Platform.ios.kt`) the Files picker opens files and asks where a saved one goes,
+and keep-screen-on is `UIApplication.idleTimerDisabled`. docs/IOS.md covers the iOS
+app. The app version shown in the menu is
 `APP_VERSION_NAME`, generated into `shared` from `gradle.properties`, which the
 Android build also reads for `versionName`/`versionCode`.
 
@@ -47,9 +51,12 @@ Android build also reads for `versionName`/`versionCode`.
 which is what the app and the Android tests call. `FileStore` is suspending
 because the web's storage is asynchronous. A new platform capability follows the
 same pattern: an interface in `shared`, and an implementation for each platform
-in the same change. Moved code keeps its package (`com.example.soundboard.model`,
-`...data`), so moving a file there changes no imports. Its tests run twice, on the JVM and compiled to WebAssembly
-(`./gradlew :shared:allTests`), which is what keeps it building for the web.
+(Android, the web and iOS) in the same change. Where a platform can't do it, give it
+an honest stand-in and say so, as `UnknownMediaVolume` does for the web; don't leave
+it out. Moved code keeps its package (`com.example.soundboard.model`,
+`...data`), so moving a file there changes no imports. Its tests run on the JVM, compiled to WebAssembly, and on the iPhone simulator
+(`./gradlew :shared:allTests`; the iOS part on a Mac, or in the iOS workflow), which
+is what keeps it building for all three.
 One side effect of the module boundary: Kotlin won't smart-cast a model
 property from `app/` (`if (tile.fileName != null) use(tile.fileName)` fails
 to compile); read it into a local `val` first.
@@ -58,7 +65,9 @@ to compile); read it into a local `val` first.
 static files (`web/build/dist/wasmJs/productionExecutable`), which run from any
 folder, since every path in them is relative. CI builds them on every pull request
 (the `web-app` artifact), and `.github/workflows/web.yml` publishes them to GitHub
-Pages when a release tag is pushed, so the site always matches the newest APK.
+Pages when a release tag is pushed, so the site always matches the newest APK (the
+same tag push builds, signs and publishes that APK, via `android-release.yml`; see
+docs/RELEASING.md).
 `manifest.webmanifest` and `icons/` (drawn from the Android launcher icon) make it
 installable, and `sw.js`, a service worker, makes it work offline: network first,
 so a new release shows up on the next online visit, with a cached copy of each
@@ -926,6 +935,10 @@ WebAssembly.
 - **`Dispatchers.Main`** is an `UnconfinedTestDispatcher` in view model tests, since
   `viewModelScope` has no `Main` dispatcher off a device: the shared tests set it in
   `@BeforeTest`, and the app's use `MainDispatcherRule` (`@get:Rule`).
+- **Test names can't use `,` `(` `)` `%` `.` `;` `:` `/` `[` `]` `<` `>`**, even in
+  backticks: the shared tests also compile for iOS (#265), and Kotlin/Native rejects
+  those characters in names. The JVM and the browser accept them, so only the iOS
+  workflow would notice.
 - **Robolectric needs a version that supports the project's `targetSdk`.**
   `testOptions.unitTests.isIncludeAndroidResources = true` is also required —
   without it, Robolectric silently fails to find app resources.
