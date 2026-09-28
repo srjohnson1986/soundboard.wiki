@@ -1,9 +1,9 @@
-> Mirrored from [`docs/IOS.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/IOS.md) at `ad853be`. Edit it there, not here.
+> Mirrored from [`docs/IOS.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/IOS.md) at `5092915`. Edit it there, not here.
 
 # iOS
 
 The iOS app is built from the same Kotlin code as the Android app and the web version
-(see [Architecture](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md), "Modules"), with a thin Swift shell around it.
+(see [Architecture](Architecture), "Modules"), with a thin Swift shell around it.
 It compiles, its tests pass on the iPhone simulator, and it launches, all in CI. **It's
 waiting on a contributor with an [Apple Developer Program](https://developer.apple.com/programs/)
 membership** ($99 a year) to share it through TestFlight, and with a Mac to try it by
