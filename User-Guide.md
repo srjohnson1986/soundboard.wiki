@@ -1,4 +1,4 @@
-> Mirrored from [`docs/USER_GUIDE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/USER_GUIDE.md) at `6b53238`. Edit it there, not here.
+> Mirrored from [`docs/USER_GUIDE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/USER_GUIDE.md) at `9e487de`. Edit it there, not here.
 
 # User Guide
 
@@ -15,7 +15,7 @@ The **☰** menu, top to bottom:
 
 - **Boards:**
   - **Rename board**
-  - **Recent boards**
+  - **Switch board**
   - **Save board as...**
   - **Open board...**
   - (see "Saving and opening boards")
@@ -76,6 +76,10 @@ In the editor:
   copied into the app, so moving or deleting the original later doesn't
   break the tile.
 - **Remove sound:** takes the sound off the tile but keeps its name.
+- **Restore original sound:** puts back the sound this tile had on the built-in
+  board you started from, found by the tile's name: handy after trying things
+  out. It's part of the edit, so **Save** keeps it and **Cancel** doesn't. If
+  that board has no tile by this name, the editor says so and nothing changes.
 - **Speak the label instead:** makes the tile speak using the device's
   text-to-speech voice when it has no sound file.
 - **What to say:** the words spoken aloud, if they should differ from the
@@ -85,8 +89,9 @@ In the editor:
 - **Record:** records from the microphone instead of picking a file:
   - The first time, the app asks for microphone permission.
   - While recording, the button reads **Stop (Ns)** and counts up.
-  - Tapping **Stop** puts the new recording on the tile right away. Use
-    **Play clip** to check it, and **Record** again to redo it.
+  - Tapping **Stop** puts the new recording in the editor. Use **Play clip**
+    to check it, and **Record** again to redo it; it goes on the tile when
+    you tap **Save**.
   - Closing the editor while still recording throws that recording away.
 - **Volume:** how loud this tile plays.
 - **Color:** eight swatches. The first means "no color of its own".
@@ -95,15 +100,31 @@ In the editor:
 - **Clear tile:** removes the sound, name and speech, turning it back into a
   blank **+** tile. Only shown on a tile that has a sound or speaks.
 
-**Save** keeps the **Name** and **What to say** text; **Cancel** throws those
-two away. Everything else (sound, recording, volume, color, speech switch,
-overrides) takes effect the moment you change it.
+Nothing you change in the editor reaches the tile until you tap **Save**,
+which keeps all of it. **Cancel** throws all of it away, including a new
+recording or sound file, and the tile keeps the sound it had. **Clear tile**
+is the exception: it clears the tile straight away.
 
 ## Speaking
 
 **Speak...** in the **☰** menu opens a box where you can type any phrase and
 tap **Speak** to hear it read aloud. It's for something no tile covers, and
 it doesn't change the board.
+
+## When the board can't be heard
+
+A red bar above the board says why taps are silent, for as long as they are:
+
+- **The media volume is off**: tiles play at the phone's media volume, so turn it
+  up with the volume buttons (in the app they always change the media volume).
+- **Speech isn't working on this device**: tiles without a recording can't speak.
+  Check the phone's text-to-speech settings (Settings → Accessibility →
+  Text-to-speech output), and that a voice for your language is downloaded if
+  the phone will be used without internet. The bar only shows when the board
+  has tiles that speak, and goes away once speech works again.
+
+The web version can't read the computer's volume, so it only shows the second
+one, when the browser can't speak at all.
 
 ## Show mode
 
@@ -214,6 +235,32 @@ three are in **Settings → Home page**.
   - Turning it on or off never deletes anything; other pages just shift down
     a row.
 
+## Caregiver lock
+
+**Lock editing** in the **☰** menu keeps the board from being changed by
+accident. Tapping it locks straight away. While it's locked:
+
+- The **☰** menu has only **Show mode**, **Speak...** and **Hold to unlock**.
+  Edit mode, Settings, switching or opening boards, Page options and backups
+  are hidden.
+- Long-pressing a page tab doesn't open Page options, and there's no **+** tab
+  for a new page.
+- Blank tiles, and tiles with nothing to play, are hidden, since tapping one
+  would open the tile editor.
+- Tiles, page tabs, swiping between pages, Show mode and auto-return all work
+  as usual.
+
+To unlock, open the **☰** menu and **hold Unlock for 3 seconds** while the ring
+fills. Letting go early starts over, so a stray tap never unlocks it. Unlocked,
+the menu has everything again, plus **Lock now** and **Turn off the lock**.
+Unlocking is only for now: the board locks itself again after 5 minutes
+without use (not while a dialog is open) and whenever the app restarts.
+**Turn off the lock** turns it off altogether, until **Lock editing** is
+tapped again.
+
+The lock belongs to the device, so it isn't part of a backup. The backup
+reminder waits while the board is locked, for whoever unlocks it next.
+
 ## Settings
 
 **Settings** (in the **☰** menu) is a short list of groups. Each shows a
@@ -234,15 +281,26 @@ to return to the list or **Done** to close Settings.
   - Hide blank tiles outside Edit mode
   - How long to hold a page tab to open Page options
   - Haptic feedback (the small buzz)
+- **Voice:** how tiles that speak (rather than play a recording) sound, and
+  **Speak...** too:
+  - Voice: the device's default, or one of the voices it has for its language.
+    On Android only voices that work without internet are offered, so the board
+    doesn't go quiet offline.
+  - Speed, from Slowest to Fastest, and Pitch: Lower, Normal or Higher
+  - **Preview** says a sample sentence the way the board will
 - **Screen:**
   - Keep the screen from turning off while the board is open
   - Performance mode: turns off shadows, tap ripples and similar effects
     (and tile see-through and borders) to help older devices stay smooth
 - **Show mode:** on or off, how the text closes, whether sounds play, and
   whether the text is upside down (see "Show mode").
+- **Recording:** how much to trim off the end of each new recording, so the
+  tap on **Stop** isn't the last thing it plays: Off, 0.1, 0.25 (the default)
+  or 0.5 seconds. A very short recording is kept whole.
 
-Everything except Performance mode and Show mode is saved with the board, so
-switching boards switches these too. Those two belong to the device.
+Everything except Voice, Performance mode, Show mode and Recording is saved
+with the board, so switching boards switches these too. Those four belong to
+the device.
 
 ## Label text
 
@@ -257,9 +315,11 @@ switching boards switches these too. Those two belong to the device.
     license texts are in `assets/licenses/`.
 - **Text size:** a smallest and a largest size. All labels on a page share
   one size: the largest that still fits every tile on that page. Pages with
-  fewer, bigger tiles get bigger text, and text never goes below the smallest
-  size. A label too long even at the smallest size wraps onto up to 3 lines
-  and ends in "…".
+  fewer, bigger tiles get bigger text. A label that doesn't fit even at the
+  smallest size, usually a word wider than its tile, gets a smaller size of
+  its own (down to 10) rather than having the word split across two lines;
+  the rest of the page keeps the shared size. A label too long even then
+  wraps onto up to 3 lines and ends in "…".
 - **Bold** and **All caps:** for extra legibility.
 - **Preview:** two sample tiles show your choices at both ends of the size
   range, a long phrase at the smallest size and a short word at the largest.
@@ -276,8 +336,9 @@ later, or start a new board from a good one.
   whole board, including every page, tile and setting. The board you're
   using takes that name too.
 - **Open board...** lists the boards built into the app ("Built-in") and the
-  ones you've saved, newest first. **Recent boards** lists the last five you
-  opened or saved. Picking one replaces the board on screen; if the current
+  ones you've saved, newest first. **Switch board** is the quicker way: it
+  lists the last five boards you opened or saved, then the built-in boards
+  that aren't already among them. Picking one replaces the board on screen; if the current
   board has any sounds on it, you're asked to confirm first. Export a backup first
   if you want to keep it.
 
@@ -311,6 +372,13 @@ new device.
 on the board now is gone once the backup loads. Export first if you want to
 keep it.
 
+**A reminder to back up:** once the board has had changes for a week that
+aren't in a backup, a bar above the board says so. **Back up** exports one
+right there; **Later** puts the reminder away for another week. Recordings
+live only on the device, so a recent backup is what keeps them if it's lost,
+broken or reset. Exporting a backup, or opening or importing a board, starts
+the week over.
+
 **Clean up unused clips** finds sound files that no tile uses on the current
 board or any saved board. For example, a recording replaced by a newer one
 may still be taking up space. You can export them to a zip first and then
@@ -325,6 +393,29 @@ The bottom of the **☰** menu shows the app's version (e.g. `v0.3.0`). Tapping
 it opens that version's release notes on GitHub. The newest version can
 always be downloaded from
 https://github.com/srjohnson1986/soundboard/releases/latest/download/soundboard.apk
+
+## The web version
+
+The web version, at https://srjohnson1986.github.io/soundboard/, works like the
+app, with a few differences:
+
+- **It starts with the TTS Care Board**, whose tiles speak with the browser's own
+  text-to-speech voice. It's the only built-in board on the web, since it has no
+  recorded voices in it. Voices differ from browser to browser.
+- **Everything stays in that browser**, in storage private to the site. Clearing
+  the browser's site data erases it, and a browser can clear it on its own when
+  it's short of space, so **Export backup** anything you want to keep. The backup
+  is a download; **Import backup** reads one back, in the web version or the app.
+- **Recording asks for the microphone** the first time, in the browser's own
+  prompt; if you say no, recording doesn't start. Recordings are saved as WAV
+  files, which the app plays too, so they come through a backup to the phone
+  and back.
+- **Keep screen awake** works where the browser supports it, and only while the
+  page is showing.
+- **It can be installed**, to open from the home screen or app list in its own
+  window: use the browser's **Install** button (Chrome, Edge) or **Share → Add to
+  Home Screen** (Safari on iPhone and iPad). After the first visit it also works
+  without a connection; it picks up a new version the next time it's online.
 
 ## Long clips
 

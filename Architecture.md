@@ -1,28 +1,102 @@
-> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `6b53238`. Edit it there, not here.
+> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `9e487de`. Edit it there, not here.
 
 # Architecture
 
 MVVM over a single mutable `Board`, with one function (`BoardViewModel.commit()`)
 as the sole path to disk. Everything else is Compose reacting to a `StateFlow`.
 
+## Modules
+
+| Module | What's in it |
+|---|---|
+| `shared/` | Code that doesn't depend on Android, built for both Android and WebAssembly (Kotlin Multiplatform): the board model (`model/`), the repositories (`data/`), `BoardViewModel` and `BoardSettingsActions`, the `Player`/`Recorder`/`Speaker`/`MediaVolume` interfaces (`audio/`), and the whole Compose UI (`ui/`), with its fonts as Compose Resources (`composeResources/font/`). |
+| `web/` | The web app: `main()` (`WebMain.kt`), the browser's audio and speech (`WebAudioPlayer` on Web Audio, `WebRecorder` on MediaRecorder, `WebSpeaker` on speechSynthesis), and `index.html`. It serves the TTS board from `presets/` as `boards/tts-care-board.zip`. |
+| `app/` | The Android app: `MainActivity`, `BoardViewModelFactory`, the audio and speech implementations (`SoundPlayer`, `AudioRecorder`, `TtsSpeaker`, `AndroidMediaVolume`), the manifest, launcher icons and built-in board assets. It uses `shared` like any other library. |
+
+`shared`'s common code has no Android or Compose dependencies. Keep it that way:
+anything that needs a platform goes behind one of the small interfaces in
+`shared/.../data/Storage.kt`, with an implementation per platform:
+
+| Interface | What it is | Android implementation | Web implementation (`shared/src/wasmJsMain`) |
+|---|---|---|---|
+| `FileStore` | App-private files by relative path (`board.json`, `sounds/<name>`) | `FileSystemStore(filesDir)` (`shared/src/androidMain`) | `OpfsFileStore`, the browser's origin-private file system |
+| `ZipCodec` | Reads/writes zip archives (backups, built-in boards) | `JavaZipCodec`, on `java.util.zip` (`shared/src/androidMain`) | `FflateZipCodec`, on the `fflate` npm package |
+| `PickedFile` / `SaveTarget` | A file the user picked to open / somewhere they picked to save | `UriPickedFile` / `UriSaveTarget`, on content URIs (`shared/src/androidMain/.../data/AndroidStorage.kt`) | `BrowserPickedFile` / `DownloadSaveTarget`: a file chooser, and a download |
+| `BundledBoards` | The built-in board zips packaged with the build | `AssetBundledBoards`, on APK assets (same file) | `WebBundledBoards`, fetched from next to the page |
+| `KeyValueStore` | Small device-local settings (`DevicePreferences`) | `SharedPreferencesStore` (same file) | `LocalStorageKeyValueStore` |
+
+Web storage is private to the site and survives reloads, but the browser may clear
+it under storage pressure unless it grants persistent storage (`WebMain` asks); a
+backup is the safe copy. Bytes cross between Kotlin/Wasm and JavaScript one at a
+time (`JsBytes.kt`), which is fine at this app's file sizes. Which built-in boards
+a build packages decides which the ViewModel offers, and a fresh install opens the
+first packaged of Jeremy's and the TTS board, so the web starts on the TTS board.
+
+The UI's own platform needs are the same idea, as `expect`/`actual` functions in
+`shared/.../ui/Platform.kt`: the file pickers and microphone permission, keeping
+the screen on, the back gesture, whether the window is in landscape, dynamic
+color, and the condensed label font. On Android each is the code that used to be
+inline in the screen (`Platform.android.kt`); on the web (`Platform.wasmJs.kt`)
+the pickers are a file chooser, saving is a download, keep-screen-on is a Wake
+Lock, and there's no back gesture or dynamic color to follow. The app version shown in the menu is
+`APP_VERSION_NAME`, generated into `shared` from `gradle.properties`, which the
+Android build also reads for `versionName`/`versionCode`.
+
+`shared/.../data/AndroidStorage.kt` (`shared/src/androidMain`) also has factory functions named after the repositories
+(`BoardRepository(context)` and so on) that wire them to those implementations,
+which is what the app and the Android tests call. `FileStore` is suspending
+because the web's storage is asynchronous. A new platform capability follows the
+same pattern: an interface in `shared`, and an implementation for each platform
+in the same change. Moved code keeps its package (`com.example.soundboard.model`,
+`...data`), so moving a file there changes no imports. Its tests run twice, on the JVM and compiled to WebAssembly
+(`./gradlew :shared:allTests`), which is what keeps it building for the web.
+One side effect of the module boundary: Kotlin won't smart-cast a model
+property from `app/` (`if (tile.fileName != null) use(tile.fileName)` fails
+to compile); read it into a local `val` first.
+
+**Publishing the web version.** `:web:wasmJsBrowserDistribution` builds it as plain
+static files (`web/build/dist/wasmJs/productionExecutable`), which run from any
+folder, since every path in them is relative. CI builds them on every pull request
+(the `web-app` artifact), and `.github/workflows/web.yml` publishes them to GitHub
+Pages when a release tag is pushed, so the site always matches the newest APK.
+`manifest.webmanifest` and `icons/` (drawn from the Android launcher icon) make it
+installable, and `sw.js`, a service worker, makes it work offline: network first,
+so a new release shows up on the next online visit, with a cached copy of each
+response to fall back on. The page hands the worker the files it loaded before the
+worker started, and the worker fetches the fonts and built-in board up front, so
+one visit is enough. It isn't registered on the local dev server (port 8080).
+
+**The production bundle's smoke test** (#223), `web/smoke/smoke.mjs`, runs on master
+(CI's `web` job, after it builds the bundle) and before every publish (`web.yml`). It
+serves the bundle from a `/soundboard/` subpath, as GitHub Pages does, and drives
+headless Chrome with Puppeteer: the page is a single canvas, so it taps where the TTS
+board's Water tile is and checks that `speechSynthesis` was asked to say "Water,
+please." (speech is recorded, not spoken). It also checks that the manifest and its
+icons load, that nothing logs an error or 404s, that the service worker registers with
+the subpath as its scope and caches the app and the built-in board, and that with the
+server stopped the page reloads and the tap still speaks. Run it locally after
+`./gradlew :web:wasmJsBrowserDistribution` with `npm ci` then `node smoke.mjs` in
+`web/smoke` (it finds Chrome, or takes `CHROME_PATH`).
+
 ## Layers
 
 | File | Responsibility |
 |---|---|
-| `model/Board.kt` | `Tile`, `Page`, and `Board` data classes; resize, visibility, reorder, and page-management logic. No Android dependencies. |
-| `data/BoardRepository.kt` | Reads/writes `board.json`, copies picked audio into app storage, zips/unzips backups. All file I/O. |
-| `data/SavedBoardRepository.kt` | Reads/writes small `Board`-snapshot JSON files under `filesDir/presets/` — same-device version history, deliberately not carrying its own copy of audio (see "Saved boards" below). |
-| `audio/Player.kt` | Interface (`load`/`play`/`unload`/`clear`/`release`) that `BoardViewModel` depends on. The seam that lets tests substitute a fake instead of real audio. |
+| `shared/.../model/Board.kt` | `Tile`, `Page`, and `Board` data classes; resize, visibility, reorder, and page-management logic. No Android dependencies. |
+| `shared/.../data/BoardRepository.kt` | Reads/writes `board.json`, copies picked audio into app storage, zips/unzips backups. All file I/O, through `FileStore`/`ZipCodec`. |
+| `shared/.../data/SavedBoardRepository.kt` | Reads/writes small `Board`-snapshot JSON files under `presets/` — same-device version history, deliberately not carrying its own copy of audio (see "Saved boards" below). |
+| `shared/.../audio/Player.kt` | Interface (`load`/`play`/`unload`/`clear`/`release`) that `BoardViewModel` depends on. The seam that lets tests substitute a fake instead of real audio. |
 | `audio/SoundPlayer.kt` | Real `Player` implementation: owns the `SoundPool` and the current `MediaPlayer`. No knowledge of `Board` or `Tile`. |
-| `audio/Recorder.kt` | Interface (`start`/`stop`/`cancel`) that `BoardViewModel` depends on for recording — same fake-in-tests seam as `Player`. |
-| `audio/AudioRecorder.kt` | Real `Recorder` implementation: owns a `MediaRecorder`, encoding straight to a file `BoardRepository` hands it. |
-| `BoardViewModel.kt` | Holds the `Board` as a `StateFlow`, wires the other layers together, single write path. Takes `BoardRepository`/`Player`/`Recorder`/`SavedBoardRepository`/dispatcher as constructor params (see below) rather than constructing them. |
-| `BoardSettingsActions.kt` | Interface listing every change the Settings dialog can make; `BoardViewModel` implements it, so the dialog takes one object instead of a callback per setting. |
-| `ui/BoardScreen.kt` | The screen: its state (edit mode, the one open `BoardDialog`, the idle timer), the pager, the sticky home row, and the dialog host. |
-| `ui/BoardTopBar.kt` | Title, page tabs (with the long-press gesture) and the hamburger menu. |
-| `ui/PageGrid.kt` | `PageGrid`, `PinnedRow` and `TileCard`: grid layout, drag-to-reorder, tile colors. |
-| `ui/EditTileDialog.kt`, `ui/SettingsDialog.kt`, `ui/PageDialogs.kt`, `ui/BoardManagementDialogs.kt`, `ui/SpeakDialog.kt` | The dialogs, grouped by what they edit. |
-| `ui/Controls.kt` | Shared building blocks: `SwitchRow`, `HelperText`, `ColorPicker`, `SegmentedChoice`, `OverrideSection`, `OptionDropdown`, `Stepper`, opacity/border controls. |
+| `shared/.../audio/Recorder.kt` | Interface (`start`/`stop`/`cancel`) that `BoardViewModel` depends on for recording — same fake-in-tests seam as `Player`. |
+| `audio/AudioRecorder.kt` | Real `Recorder` implementation: owns a `MediaRecorder`, encoding straight to a file `BoardRepository` hands it. Trims the end with `trimAudioEnd` (`audio/AudioTrim.kt`). |
+| `shared/.../BoardViewModel.kt` | Holds the `Board` as a `StateFlow`, wires the other layers together, single write path. Takes `BoardRepository`/`Player`/`Recorder`/`SavedBoardRepository`/dispatcher as constructor params (see below) rather than constructing them. An ordinary androidx `ViewModel` on Android, via JetBrains' multiplatform build of `lifecycle-viewmodel`. |
+| `BoardViewModelFactory.kt` | Android only: builds `BoardViewModel` with the real storage, `SoundPlayer`, `AudioRecorder` and `TtsSpeaker`. |
+| `shared/.../BoardSettingsActions.kt` | Interface listing every change the Settings dialog can make; `BoardViewModel` implements it, so the dialog takes one object instead of a callback per setting. |
+| `shared/.../ui/BoardScreen.kt` | The screen: its state (edit mode, the one open `BoardDialog`, the idle timer), the pager, the sticky home row, and the dialog host. |
+| `shared/.../ui/BoardTopBar.kt` | Title, page tabs (with the long-press gesture) and the hamburger menu. |
+| `shared/.../ui/PageGrid.kt` | `PageGrid`, `PinnedRow` and `TileCard`: grid layout, drag-to-reorder, tile colors. |
+| `shared/.../ui/EditTileDialog.kt`, `SettingsDialog.kt`, `PageDialogs.kt`, `BoardManagementDialogs.kt`, `SpeakDialog.kt` | The dialogs, grouped by what they edit. |
+| `shared/.../ui/Controls.kt` | Shared building blocks: `AppDialog` (every dialog, see below), `SwitchRow`, `HelperText`, `ColorPicker`, `SegmentedChoice`, `OverrideSection`, `OptionDropdown`, `Stepper`, opacity/border controls. |
 | `MainActivity.kt` | Just sets content to `SoundboardTheme { BoardScreen() }`. |
 
 Data flows one way: UI calls a `BoardViewModel` function → it updates
@@ -34,7 +108,7 @@ never touches `BoardRepository` or `SoundPlayer` directly.
 
 ```kotlin
 data class Tile(
-    val id: String = UUID.randomUUID().toString(),
+    val id: String = Uuid.random().toString(),
     val label: String = "",
     val fileName: String? = null,   // null = empty tile
     val volume: Float = 1f,
@@ -42,7 +116,7 @@ data class Tile(
 )
 
 data class Page(
-    val id: String = UUID.randomUUID().toString(),
+    val id: String = Uuid.random().toString(),
     val name: String = "Page 1",
     val rows: Int = 4,
     val columns: Int = 4,
@@ -107,8 +181,8 @@ page. `stickyHomeRowEnabled` replaced it: when on, `BoardScreen` renders
 isn't the home page (hidden on the home page itself, since it's already
 showing there as ordinary content). Editing a tile from that banner writes
 straight into the home page's tile list through the same `BoardViewModel`
-tile editors as any other tile (`setLabel`, `assignSound`, `stopRecording`,
-…): they go through `Board.updatingTile(tileId)`, which finds the tile on
+tile editors as any other tile (`saveTile`, `clearTile`, `setLabel`, …): they
+go through `Board.updatingTile(tileId)`, which finds the tile on
 whichever page holds it. That works because tile ids are unique across a
 board — the banner shows the home page's own tiles, never copies (#155).
 There's no separate width setting either — the banner is simply as wide as
@@ -190,7 +264,7 @@ to pre-validate. `Board`'s own mutators (`withPageRemoved`, `withPageRenamed`,
   other reasons. Rather than let a tile render as "filled" while silently
   doing nothing when tapped, `sanitizeMissingSounds` walks every page's tiles
   (the home page's, sticky-row-eligible or not, included — there's no
-  separate list anymore) and resets `fileName` to `null` wherever `soundFile(fileName)`
+  separate list anymore) and resets `fileName` to `null` wherever `sounds/<fileName>`
   doesn't exist — same label, now honestly without a sound (`!hasSound`). This runs unconditionally
   on every load, not just right after an import, so it also self-heals a
   board whose sound file went missing some other way. It does not rewrite
@@ -210,7 +284,7 @@ different board switches those too — see the settings-on-board comment atop
 the drag-reorder scale effect, see "The UI layer" below) describes the
 device the app happens to be running on, not the board's content, so it
 lives in ordinary `SharedPreferences` (`DevicePreferences`, a small
-`Context`-backed wrapper) instead — opening a different board must not
+wrapper over a `KeyValueStore`) instead — opening a different board must not
 silently turn it back off. `BoardViewModel` reads it once at construction
 into its own `performanceModeEnabled: StateFlow<Boolean>`, separate from
 `board`. Show mode (`ShowModeSettings`: on/off, display timer, tap to close,
@@ -224,7 +298,11 @@ such a combination on read, so the text screen can never strand anyone.
 at the zip root, every file under `sounds/` mirrored into a `sounds/` entry.
 Both go through Storage Access Framework document pickers
 (`CreateDocument`/`OpenDocument`), so no storage permission is needed here
-either. `importFrom()` overwrites `board.json` and merges files into
+either. A backup is built and read whole, in memory, rather than streamed, since
+that's what the web can do too; boards with a few hundred short clips are a few
+MB. `importFrom()` only takes files that land directly in their own folder (an
+entry like `sounds/../board.json` is skipped), and fails on a file that isn't a
+zip rather than seeming to work. It overwrites `board.json` and merges files into
 `sounds/` — it does not clear `sounds/` first, so an import after manually
 adding stray files there could leave orphans; in practice the app is the only
 thing that ever writes there, so this hasn't mattered.
@@ -318,41 +396,94 @@ imported board, so stale keys from the previous state can't linger.
 
 ## Audio recording
 
+`Recorder.start()`/`stop()` suspend, since a browser only grants the microphone
+asynchronously, and each recorder names the file extension it records
+(`Recorder.fileExtension`), which `newRecordingPath()` uses: `.m4a` on Android,
+`.wav` on the web. Browsers record in different formats (WebM in Chrome and
+Firefox, MP4 in Safari), so `WebRecorder` decodes the recording on Stop and
+saves it as mono 24 kHz 16-bit WAV, which every browser and Android play, at
+about 48 KB a second.
+
+**Trimming the end** (#204). `Recorder.stop(trimEndMillis)` leaves off the end of
+the recording, where the tap on Stop is, by `DevicePreferences.recordingTrimEndMillis`
+(default 250 ms, set in Settings → Recording; per device, since how loud that tap
+is depends on the device). `AudioRecorder` calls `trimAudioEnd` (`audio/AudioTrim.kt`),
+which copies the encoded AAC frames up to that point into a new file with
+`MediaExtractor`/`MediaMuxer`, so nothing is re-encoded. It keeps whole frames, so it cuts
+in steps of one frame (1024 samples, 23 ms at 44.1 kHz); `WebRecorder` cuts it while converting to WAV. Both keep a recording
+whole if trimming would leave less than 0.3 s, and `AudioRecorder` keeps it whole
+if trimming fails for any reason.
+
 `AudioRecorder` wraps `MediaRecorder`, encoding to AAC in an MPEG-4 (`.m4a`)
 container — `SoundPlayer` branches on file size, not extension, so a
 recorded clip plays back through the exact same `SoundPool`/`MediaPlayer`
 path as an imported one, no conversion needed.
 
+**Recording settings** (#229). `AudioRecorder` asks for 44.1 kHz mono AAC at
+96 kbps (`RECORDING_SAMPLE_RATE`, `RECORDING_CHANNELS`, `RECORDING_BIT_RATE`).
+Without them MediaRecorder falls back to its framework defaults, 8 kHz at
+12.2 kbps, which is phone-call quality and made the trim step 128 ms. 96 kbps
+is plenty for mono voice and comes to 12 KB a second, so a clip stays under
+SoundPlayer's 300 KB SoundPool threshold up to about 25 s. A typical 2–5 s
+phrase is 25–60 KB. 128 kbps would sound no better for a single voice and
+would move the line to about 19 s. `AudioRecorderTest` checks the sample rate
+and channel count of a real recording with `MediaExtractor`.
+
 The flow, split between `EditTileDialog` (permission + button state) and
 `BoardViewModel` (the actual recording):
 
-1. Tapping **Record** checks `RECORD_AUDIO` via `ContextCompat.checkSelfPermission`
-   first; if it's not granted, a `rememberLauncherForActivityResult(RequestPermission())`
-   asks for it and only starts recording once granted, showing an inline
-   error otherwise. This lives in the UI layer because permission requests
-   need an `Activity` context a `ViewModel` shouldn't hold.
-2. `vm.startRecording()` calls `repo.newRecordingFile()` for a fresh
-   UUID-named `.m4a` path in `soundsDir` — the same directory `importSound()`
-   writes into — then `recorder.start(file)`. The file is tracked as
-   `pendingRecordingFile` and `_isRecording` flips true, which is what turns
+1. Tapping **Record** calls `rememberMicrophoneAccess()`'s function
+   (`ui/Platform.kt`). On Android that checks `RECORD_AUDIO` first and, if it's
+   not granted, asks for it; recording only starts once it's granted, with an
+   inline error otherwise. This lives in the UI layer because permission
+   requests need an `Activity` a `ViewModel` shouldn't hold.
+2. `vm.startRecording()` calls `repo.newRecordingPath()` for a fresh
+   UUID-named `.m4a` path in `sounds/` — the same directory `importSound()`
+   writes into — then `recorder.start(path)`, which resolves it to a real file
+   through `FileSystemStore.file()`. The path is tracked as
+   `pendingRecordingPath` and `_isRecording` flips true, which is what turns
    the dialog's button into `Stop (Ns)`.
-3. Tapping **Stop** calls `vm.stopRecording(tileId)` (the same call for a
-   tile edited via the sticky home row banner), which stops the recorder, `player.load()`s the
-   resulting file, and writes `fileName` onto the tile through the normal
-   `updateTile`/`commit()` path — recording is assigned exactly as
-   immediately as picking a file is, not gated behind the dialog's Save
-   button.
+3. Tapping **Stop** calls `vm.stopRecording { name -> … }`, which stops the
+   recorder, `player.load()`s the file, and hands its name back to the
+   dialog's draft; the tile itself only changes on **Save** (see "The tile
+   editor works on a draft" below).
 4. A failed `MediaRecorder.stop()` (thrown when too little audio was
    captured to finalize the file — e.g. tapping Stop instantly after Record)
    is treated as failure: the partial file is deleted and the tile is left
    untouched, with a "Recording failed" message.
-5. **Nothing commits a recording that isn't explicitly stopped.**
-   `vm.cancelRecording()` — called from the dialog's `onDismiss` and from the
-   page-switch effect that closes a `PageTile` dialog (auto-return can fire
-   mid-recording) — stops the recorder without touching the tile and deletes
-   the abandoned file. It's a no-op when nothing is recording, so it's safe
-   to call unconditionally on every dialog exit path (Save, Cancel, or
-   dismiss).
+5. **Nothing commits a recording that isn't explicitly stopped and saved.**
+   `vm.cancelRecording()` stops the recorder without touching the tile and
+   deletes the abandoned file; `vm.discardTileEdits()` (the dialog's Cancel
+   and dismiss, and the page-switch effect that closes a page tile's editor,
+   since auto-return can fire mid-recording) calls it and then deletes any
+   clip recorded or picked during the edit. Both are no-ops when there's
+   nothing to discard, so they're safe on every exit path.
+
+**The tile editor works on a draft** (#207). `EditTileDialog` keeps a copy of
+the tile and changes only that; **Save** hands the whole draft to
+`vm.saveTile(tileId, draft)`, one commit (trimming the name and script and
+clamping volume and opacity on the way), and **Cancel** calls
+`vm.discardTileEdits()`. A picked or recorded sound is a real file from the
+start, so **Play clip** can play it, but until the edit ends it's *pending*:
+`BoardViewModel.pendingSounds` keeps it out of `commit()`'s pruning (like a
+saved board's sounds, and the recording in progress), Save keeps the one the
+tile ended up with, and everything else pending is unloaded and deleted. Each
+edit is a numbered session (`editSession`), and a pick or recording belongs to
+the session it started in, so one that finishes after its edit has ended is
+deleted rather than handed to a dialog that's gone. **Clear tile** stays an
+immediate action on the saved tile.
+
+**Restore original sound** (#208) puts a tile's sound back as the built-in
+board it came from has it, matched by label (ignoring case and surrounding
+spaces). `BoardRepository.importFromAsset` records the source on the board as
+`Board.builtInSource`, which travels into saved boards and backups; for a board
+from before that, `BoardViewModel.originalSourceFor` falls back to the built-in
+board with the same name, then to the fallback board. `BoardRepository.originalTile`
+reads the tile and its clip out of the built-in zip, and
+`BoardViewModel.restoreOriginalSound` copies the clip in as a pending sound and
+hands the tile's sound settings (clip, volume, speech) to the draft, so Save and
+Cancel treat it like any other edit. With no match, the editor says which board
+it looked in.
 
 ## Dependency injection
 
@@ -367,11 +498,13 @@ class BoardViewModel(
     private val savedBoardRepo: SavedBoardRepository,
     private val speaker: Speaker,
     private val devicePrefs: DevicePreferences,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val recentBoardsRepo: RecentBoardsRepository,
+    private val ioDispatcher: CoroutineDispatcher = defaultIoDispatcher,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) : ViewModel()
 ```
 
-`BoardViewModel.Factory(application)` builds the real `BoardRepository`,
+`BoardViewModelFactory(application)` (in `app/`) builds the real `BoardRepository`,
 `SoundPlayer`, `AudioRecorder`, `SavedBoardRepository`, `TtsSpeaker`, and
 `DevicePreferences` and is what `BoardScreen` passes to
 `viewModel(factory = ...)`. Tests construct `BoardViewModel` directly
@@ -380,7 +513,8 @@ instead, passing a real `BoardRepository`, `SavedBoardRepository`, and
 and `SharedPreferences` are cheap enough not to fake), a `FakePlayer` in
 place of `SoundPlayer`, a `FakeRecorder` in place of `AudioRecorder`, and a
 `FakeSpeaker` in place of `TtsSpeaker`. `ioDispatcher` defaults to
-`Dispatchers.IO` in production; tests pass an `UnconfinedTestDispatcher` so
+`Dispatchers.IO` on Android (`Dispatchers.Default` on the web, which has no
+separate I/O pool); `now` exists so a test can pin the recent-boards timestamps; tests pass an `UnconfinedTestDispatcher` so
 the persistence coroutine in `commit()` (below) runs synchronously instead of
 racing a real background thread.
 
@@ -447,6 +581,18 @@ repeated pieces (a label with a switch, helper text, a color swatch row, an
 "override the board's setting" switch) come from `ui/Controls.kt` rather than
 being rebuilt in each dialog. A few things worth knowing if you're touching it:
 
+- **Every dialog is an `AppDialog`, whose content always scrolls** (#233). It's
+  Material's `AlertDialog` with its text wrapped in a vertical scroll, between a
+  fixed title and fixed buttons, because a phone in landscape leaves a dialog
+  little height and one that can't scroll cuts off its lower controls. Use it for
+  any new dialog rather than `AlertDialog`; don't add a scroll inside it too. It
+  takes the platform's default dialog width from `LocalDialogUsesPlatformWidth`,
+  which is always true in the app. The Android host tests turn it off in a
+  landscape window only: Robolectric sizes a platform-width dialog there so that a
+  text field in it never finishes measuring, stuck in its native line breaker
+  (robolectric/robolectric#8460, #234). The
+  dropdown menus (☰, Switch board) are Material's `DropdownMenu`, which scrolls
+  on its own.
 - **Only one dialog is ever open, so it's one piece of state.** Every dialog is
   modal, so `BoardScreen` keeps a single `openDialog: BoardDialog?` instead of
   a show-flag or page index per dialog. The page-scoped variants carry the
@@ -473,13 +619,14 @@ being rebuilt in each dialog. A few things worth knowing if you're touching it:
   since a switch doesn't fit that composable's trailing-content slot cleanly; **Settings**, which opens
   `SettingsDialog` (below), including the **Sticky home row** switch, rather
   than exposing its contents as more menu rows; **Boards**
-  (**Rename board**, **Recent boards**, **Save board as...**/**Open board...**); **Backup** (**Export backup**/
+  (**Rename board**; **Switch board**, a submenu of recent boards followed by
+  the built-in ones not already among them (#197); **Save board as...**/**Open board...**); **Backup** (**Export backup**/
   **Import backup**); and the app-version link at the bottom. Page-level
   actions — add, rename, delete, grid size, page color, and home-page
   selection — live in the tab row and `PageOptionsDialog` instead; see below.
 - **Settings is a list of groups, each its own dialog.** `SettingsDialog` shows
   one row per `SettingsGroup` (Home page, Look, Tile labels, Grid layout,
-  Tapping & speech, Screen, Show mode) with a summary of its current values; picking one
+  Tapping & speech, Screen, Show mode, Recording) with a summary of its current values; picking one
   opens `SettingsGroupDialog` via `BoardDialog.SettingsGroupDetail(group)`,
   whose Back (and the system back gesture) reopens the list and whose Done
   closes Settings (#169). This keeps any one screen short instead of one long
@@ -507,10 +654,10 @@ being rebuilt in each dialog. A few things worth knowing if you're touching it:
   `AlertDialog` only when `board.hasAnySound`, otherwise `vm.openBoard()`
   runs immediately.
 - **The last menu item is the app version, `APP_VERSION`** — built from
-  `BuildConfig.VERSION_NAME`, so bumping `versionName` in
-  `app/build.gradle.kts` is the only change a release needs (see
-  `docs/RELEASING.md` for the full cut-a-release checklist). Tapping it fires
-  an `ACTION_VIEW` intent at `RELEASE_URL`, opening a page in the browser;
+  `APP_VERSION_NAME`, which is generated from `appVersionName` in
+  `gradle.properties`, so bumping that is the only change a release needs (see
+  `docs/RELEASING.md` for the full cut-a-release checklist). Tapping it opens
+  `RELEASE_URL` in the browser through Compose's `LocalUriHandler`;
   `RELEASE_URL` is `"$RELEASES_BASE_URL/tag/$APP_VERSION"`, landing on that
   specific version's own release notes rather than the bare `/releases`
   list. All three constants live at the top of `BoardTopBar.kt`.
@@ -672,6 +819,15 @@ being rebuilt in each dialog. A few things worth knowing if you're touching it:
   `largestFittingSize`/`breaksInsideWord` search tile labels use, not
   Compose's `TextAutoSize`, which only checks height and will happily split
   "doctor" across two lines.
+- **Tile labels share a size per grid, with exceptions.** `rememberGridLabelStyle`
+  picks the largest size in the board's range at which every label on the grid
+  fits without a word split across lines, falling back to the minimum. A label
+  that still doesn't fit there, typically one word wider than its tile, gets its
+  own size from `labelSizeExceptions`: the largest from `LABEL_FLOOR_SP` (10) up
+  that fits, so "Something's wrong" in a narrow four-column row shrinks a little
+  instead of breaking as "Something / 's" (#209), while its neighbors keep the
+  grid's size. It returns a `GridLabelStyle`, and each `TileCard` asks it for its
+  own text's style.
 
 ## Threading
 
@@ -693,35 +849,83 @@ being rebuilt in each dialog. A few things worth knowing if you're touching it:
 
 | Layer | File(s) | Runs on |
 |---|---|---|
-| `Page.withGridSize()`/`.withTileMoved()`/`.normalized()`, tile opacity/border fallback, and the landscape grid defaults | `test/.../model/PageTest.kt` | plain JVM (JUnit) |
-| Landscape column/row-height math, label size search | `test/.../ui/GridLayoutTest.kt`, `test/.../ui/LabelTextTest.kt` | plain JVM (JUnit) |
-| `Board` page management (`withPageAdded`/`withPageRemoved`/`withPageRenamed`/`withCurrentPage`/`withHomePage`), `updatingTile`/`findTile`, `soundFileNames`, `Tile.isPlayable`, and `hasAnySound` | `test/.../model/BoardTest.kt` | plain JVM (JUnit) |
-| `BoardRepository`, incl. the legacy-schema and `homePageIndex` migrations and additive-field defaults in `load()` | `test/.../data/BoardRepositoryTest.kt` | Robolectric |
-| `SavedBoardRepository` — save/list/load round-trip, `allReferencedFileNames()`, corrupt-file resilience | `test/.../data/SavedBoardRepositoryTest.kt` | Robolectric |
-| `BoardViewModel`, incl. editing a home-row tile from another page, cross-page/saved-board orphan pruning, record/stop/cancel, and saveBoardAs/openBoard | `test/.../BoardViewModelTest.kt` | Robolectric, `MainDispatcherRule` + `FakePlayer` + `FakeRecorder` |
-| `BoardScreen`, incl. the sticky home row, swipe navigation, and idle-timeout auto-return | `androidTest/.../ui/BoardScreenTest.kt` | Compose UI test, real device/emulator |
-| Landscape grid, row height cap, drag steps, label size/font/caps, large font scale — real rotation and real layout | `androidTest/.../ui/LayoutAndLabelTest.kt` | Compose UI test, real device/emulator |
+| `Page.withGridSize()`/`.withTileMoved()`/`.normalized()`, tile opacity/border fallback, and the landscape grid defaults | `shared/src/commonTest/.../model/PageTest.kt` | JVM and WebAssembly in headless Chrome (`kotlin.test`) |
+| Landscape column/row-height math, label size search, `formatDecimal` | `shared/src/commonTest/.../ui/GridLayoutTest.kt`, `LabelTextTest.kt`, `FormatDecimalTest.kt` | JVM and WebAssembly in headless Chrome (`kotlin.test`) |
+| `Board` page management (`withPageAdded`/`withPageRemoved`/`withPageRenamed`/`withCurrentPage`/`withHomePage`), `updatingTile`/`findTile`, `soundFileNames`, `Tile.isPlayable`, and `hasAnySound` | `shared/src/commonTest/.../model/BoardTest.kt` | JVM and WebAssembly in headless Chrome (`kotlin.test`) |
+| `BoardRepository` — save/load, missing-sound sanitizing, the legacy-schema and `homePageIndex` migrations, additive-field defaults, corrupt `board.json`, backup round-trips, the zip path guard, stray clips, bundled boards and original sounds; `SavedBoardRepository`, `RecentBoardsRepository` and `DevicePreferences` — all against in-memory storage (#241) | `shared/src/commonTest/.../data/BoardRepositoryTest.kt`, `SavedBoardRepositoryTest.kt`, `RecentBoardsRepositoryTest.kt`, `DevicePreferencesTest.kt` | JVM and WebAssembly in headless Chrome (`kotlin.test`) |
+| The `FileStore` contract every implementation must meet (in-memory, `FileSystemStore`, and `OpfsFileStore` in Chrome); the golden backup zip (`GoldenBackup.kt`, made outside the app) that both `JavaZipCodec` and `FflateZipCodec` must read identically, so backups move between Android and the web; `JavaZipCodec` reading every zip in `presets/`; `LocalStorageKeyValueStore` and `SharedPreferencesStore`; picking and saving through the Storage Access Framework (`UriPickedFile`, `UriSaveTarget`) | `shared/src/commonTest/.../data/FileStoreContractTest.kt`, `GoldenBackup.kt`, `shared/src/androidHostTest/.../data/AndroidStorageTest.kt`, `shared/src/wasmJsTest/.../data/WebStorageTest.kt` | JVM, and WebAssembly in headless Chrome |
+| `BoardViewModel`, incl. the fresh-install board on each platform, editing a home-row tile from another page, cross-page/saved-board orphan pruning, record/stop/cancel, restoring an original sound, and saveBoardAs/openBoard — on in-memory storage with stand-in built-in boards (#241) | `shared/src/commonTest/.../BoardViewModelTest.kt` | JVM and WebAssembly in headless Chrome (`kotlin.test`) |
+| Every built-in board the app ships, imported through the APK's assets, `java.util.zip` and the files directory | `test/.../data/ShippedBoardsTest.kt` | Robolectric |
+| `BoardViewModel` on a real thread pool and real files: back-to-back commits leave the latest board on disk (#144) | `test/.../BoardViewModelThreadingTest.kt` | Robolectric, `MainDispatcherRule` |
+| The production web bundle from a `/soundboard/` subpath, online and then offline: a tap speaks, the manifest and icons, the service worker, no console errors | `web/smoke/smoke.mjs` | Headless Chrome (Puppeteer), on master and before publishing |
+| The web app's recording and playback: `WebRecorder` records from headless Chrome's fake microphone into OPFS, `WebAudioPlayer` decodes the result, a cancelled recording saves nothing; the trim (`trimmedWav`) cuts exactly the amount asked from a known buffer and keeps a too-short one whole, and a real recording stopped with a trim is at most the time recorded minus the trim (#230) | `web/src/wasmJsTest/.../web/WebAudioTest.kt` (fake mic: `web/karma.config.d/fake-media.js`) | WebAssembly in headless Chrome |
+| `BoardScreen`'s flows: a tap playing or editing, the tile editor's Save/Cancel and Restore original sound, edit mode, Switch board, Save board as, Settings groups (Recording included), Show mode, the page tab row and page options, the sticky home row, idle-timeout auto-return; tile label sizes (no word split, #209), bold/caps, and the landscape grid in a landscape window | `shared/src/commonTest/.../ui/BoardScreenUiTest.kt`, `LabelAndLayoutUiTest.kt` | Compose UI test on the JVM (Robolectric) and WebAssembly in headless Chrome |
+| What each dialog does (#242): Speak; Open board (with its replace-this-board confirm), Clean up unused clips and Rename board; every Settings group, and the list's summary of each; Page options (rename, move, the home page, delete with and without a confirm), Grid size and Page appearance; the color swatches, picked by name and reporting which is selected (#245) | `shared/src/commonTest/.../ui/DialogsUiTest.kt` | Compose UI test on the JVM (Robolectric) and WebAssembly in headless Chrome |
+| The bars above the board: why taps can't be heard, a muted media volume or speech not working, shown only while so and the speech one only for a board that speaks (#248); the backup reminder and its Later (#249) | `shared/src/commonTest/.../ui/BoardBannersUiTest.kt` | Compose UI test on the JVM (Robolectric) and WebAssembly in headless Chrome |
+| The caregiver lock (#251, #257): its menu items, the locked menu, no way into editing from the board, a short hold vs a full one, the screen-reader Unlock action, relocking when idle, the backup reminder waiting | `shared/src/commonTest/.../ui/CaregiverLockUiTest.kt` | Compose UI test on the JVM (Robolectric) and WebAssembly in headless Chrome |
+| Screenshots of the board (portrait, landscape, the sticky row on another page, dark theme, each label font), the tile editor, Settings and Show mode, against the reference images in `shared/screenshots` | `shared/src/androidHostTest/.../ui/ScreenshotTest.kt` | Roborazzi on the JVM (Robolectric's native graphics) |
+| What needs a device: drag-to-reorder, long-press previews, swiping between pages, scrolling under the sticky row | `androidTest/.../ui/BoardScreenTest.kt` | Compose UI test, real device/emulator |
+| Android audio (#220): `trimAudioEnd` on AAC files made on the device (trimmed by the amount asked, a too-short clip kept whole, a broken file left alone); `AudioRecorder` recording, trimming and cancelling on the real `MediaRecorder`; `SoundPlayer` loading and playing through SoundPool and MediaPlayer, exclusively; `TtsSpeaker` speaking and stopping | `androidTest/.../audio/AudioTrimTest.kt`, `AudioRecorderTest.kt`, `SoundPlayerTest.kt`, `TtsSpeakerTest.kt` (test files from `TestAudioFiles.kt`) | Instrumented, real device/emulator. The recorder and speech tests skip on a device without a microphone or speech engine |
+| Landscape grid, row height cap, drag steps, label size/font, large font scale — real rotation and real layout | `androidTest/.../ui/LayoutAndLabelTest.kt` | Compose UI test, real device/emulator |
 
-`./gradlew test` runs everything except the two `androidTest/` classes;
+**The shared UI tests** (#219) run the same `commonTest` code on both platforms with
+Compose Multiplatform's `runComposeUiTest`: on the Android host JVM under Robolectric
+(with its native graphics, so text is measured for real) and compiled to WebAssembly in
+headless Chrome. `UiTest` (an `expect` class: Robolectric's runner on Android, nothing on
+the web) and `runUiTest` give both the same 320×640dp window; wider windows send
+Robolectric into an endless relayout of a dialog holding a text field, so this is the
+size both can do. `BoardUiTest` builds the real `BoardViewModel` on in-memory storage
+(`TestBoardApp`) and runs its coroutines on an unconfined test dispatcher, because in the
+browser a test can't wait for real ones. Closing a menu differs by platform, so it's
+`closeMenu`: Back on Android; on the web a click outside, then a spare click, since the
+browser loses the click after one that closes a menu.
+
+**Screenshot tests** (#221) compare what Robolectric draws with the reference images in
+`shared/screenshots`, as part of every host test run (`roborazzi.test.verify=true` in
+`gradle.properties`; the images are an input of the test task, so changing one reruns it).
+After a change to how the screen looks on purpose, `./gradlew
+:shared:recordRoborazziAndroidHostTest` records them again, and the changed PNGs show up in
+the pull request as image diffs. A failed comparison leaves `<name>_actual.png` and
+`<name>_compare.png` in `shared/build/outputs/roborazzi` (CI uploads them as
+`screenshot-differences`). They're Android only: Compose on the web draws into a canvas that
+the browser tests don't capture. They use the same 320×640dp window as the shared UI tests,
+where a four-column row is too narrow for "Something's" even at the smallest label size.
+
+`./gradlew test :shared:allTests` runs everything except the two `androidTest/`
+classes (`test` alone skips `shared`, which has no task by that name);
 `./gradlew connectedAndroidTest` runs those against a connected device or
-emulator. In CI, the **CI** workflow runs the former and gates merging. The
+emulator. In CI, the **CI** workflow runs the former and gates merging, as three
+jobs side by side: `android` (lint, the app's unit tests, the debug APK),
+`web` (`:shared:allTests` on the JVM and in headless Chrome, `:web:allTests`,
+and on master the production web bundle and its smoke test) and `coverage` (below),
+with `build-and-test`, the required check, passing when all three do. The build cache is saved by runs on master and
+read by pull requests, so a PR only rebuilds and retests what it changed. The
 separate **UI tests** workflow (`.github/workflows/ui-tests.yml`) runs the
-latter on an API 35 emulator for every PR, and on demand via **Run workflow**.
+latter on an API 35 emulator for every PR, after every merge to master (which
+keeps the emulator snapshot cached for PRs), and on demand via **Run workflow**.
 It's advisory, not a merge gate, because emulators on shared runners
 occasionally flake on timing-sensitive gestures. Its HTML report is uploaded as
 the `ui-test-report` artifact. `LayoutAndLabelTest` rotates the device itself
 (`UiAutomation.setRotation`) and restores portrait afterwards.
 
-- **`FakePlayer`** (a `Player`) exists twice — once under `test/`, once under
-  `androidTest/` (`UiTestFakes.kt`) — since those source sets don't share code by default. Keep
-  both in sync if `Player`'s contract changes. **`FakeRecorder`** (a
-  `Recorder`) follows the same split, though the `androidTest/` copy is a
-  bare stub (`BoardScreenTest` doesn't exercise recording — see the known
-  limitations below) rather than a full call-recording fake.
-- **`MainDispatcherRule`** sets `Dispatchers.Main` to an
-  `UnconfinedTestDispatcher` for the duration of a test, since
-  `viewModelScope` has no `Main` dispatcher on a plain JVM. Every
-  `BoardViewModelTest` needs it (`@get:Rule`).
+**Coverage** (#222) is measured with Kover over the JVM tests: the app's debug unit
+tests and `shared`'s Android host tests together, configured in the root
+`build.gradle.kts`. `./gradlew :koverHtmlReportUnit` writes the report for all the
+code to `build/reports/kover/htmlUnit` (CI uploads it as the `coverage-report`
+artifact), and `./gradlew :verifyCoreCoverage` fails if the `data` or `model` package or
+`BoardViewModel` drops below 90% of lines covered, each on its own. That task reads
+Kover's XML report itself: a Kover rule with class filters didn't reliably apply them to
+the app module's classes. The UI and the Android audio have no floor: the audio is tested
+on the emulator, which Kover doesn't measure, and so is the web-only code, which runs as
+WebAssembly.
+
+- **`FakePlayer`, `FakeRecorder` and `FakeSpeaker`** exist twice: in
+  `shared/src/commonTest/.../audio/Fakes.kt` for the shared tests, and in the app's
+  `src/sharedTest/` for its unit and device tests, since the app's test source sets can't see
+  another module's tests. Keep both in step if an audio interface changes.
+- **`Dispatchers.Main`** is an `UnconfinedTestDispatcher` in view model tests, since
+  `viewModelScope` has no `Main` dispatcher off a device: the shared tests set it in
+  `@BeforeTest`, and the app's use `MainDispatcherRule` (`@get:Rule`).
 - **Robolectric needs a version that supports the project's `targetSdk`.**
   `testOptions.unitTests.isIncludeAndroidResources = true` is also required —
   without it, Robolectric silently fails to find app resources.
@@ -769,12 +973,11 @@ the `ui-test-report` artifact. `LayoutAndLabelTest` rotates the device itself
   practice — each saved board is a few KB of JSON, not a copy of any audio —
   but old, no-longer-wanted saves will accumulate indefinitely until a delete
   action is added.
-- **Recording is untested against a real microphone.** `BoardViewModelTest`
-  covers the start/stop/cancel state machine against `FakeRecorder`, but
-  nothing exercises `AudioRecorder` against actual `MediaRecorder` I/O —
-  emulators' virtual mic is often silent by default, so even a passing
-  instrumented test wouldn't confirm real voice quality or latency. Verify
-  on a physical device before relying on this for an actual care board.
+- **Recording is only tested against an emulator's microphone.** `AudioRecorderTest`
+  runs `AudioRecorder` on the real `MediaRecorder` (the file, the trim, cancelling),
+  but an emulator's virtual mic records silence, so it can't confirm real voice
+  quality or latency. Verify on a physical device before relying on this for an
+  actual care board.
 - **A permanently denied `RECORD_AUDIO` permission has no recovery path.**
   `EditTileDialog` shows an inline "permission is needed" message and lets
   the user try again, but Android stops showing its own permission dialog
