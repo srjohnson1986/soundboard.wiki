@@ -1,4 +1,4 @@
-> Mirrored from [`docs/RELEASING.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/RELEASING.md) at `5092915`. Edit it there, not here.
+> Mirrored from [`docs/RELEASING.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/RELEASING.md) at `f4d9160`. Edit it there, not here.
 
 # Cutting a release
 

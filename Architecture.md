@@ -1,4 +1,4 @@
-> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `5092915`. Edit it there, not here.
+> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `f4d9160`. Edit it there, not here.
 
 # Architecture
 
@@ -916,6 +916,11 @@ It's advisory, not a merge gate, because emulators on shared runners
 occasionally flake on timing-sensitive gestures. Its HTML report is uploaded as
 the `ui-test-report` artifact. `LayoutAndLabelTest` rotates the device itself
 (`UiAutomation.setRotation`) and restores portrait afterwards.
+
+**The Docs reminder** (#275, `.github/workflows/docs-reminder.yml`) comments on a pull
+request that changes user-facing code (a UI package, resources, an app's own screens or
+shell) without `docs/USER_GUIDE.md` or `README.md`, and removes the comment once they
+change or the **no docs needed** label is added. It never fails; it's a reminder.
 
 **Coverage** (#222) is measured with Kover over the JVM tests: the app's debug unit
 tests and `shared`'s Android host tests together, configured in the root
