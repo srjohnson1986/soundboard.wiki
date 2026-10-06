@@ -1,4 +1,4 @@
-> Mirrored from [`README.md`](https://github.com/srjohnson1986/soundboard/blob/master/README.md) at `677c7ea`. Edit it there, not here.
+> Mirrored from [`README.md`](https://github.com/srjohnson1986/soundboard/blob/master/README.md) at `f77c1f1`. Edit it there, not here.
 
 # Soundboard
 
@@ -53,6 +53,9 @@ browser or file manager the first time.
   code goes, keeping the platforms in step, commands, and pitfalls.
 - **[Built-in boards](https://github.com/srjohnson1986/soundboard/blob/master/presets/README.md):** the boards that ship inside the
   app, and how they're made.
+- **[Contributing](https://github.com/srjohnson1986/soundboard/blob/master/CONTRIBUTING.md):** how to report a bug or send a change.
+  See also the [code of conduct](https://github.com/srjohnson1986/soundboard/blob/master/CODE_OF_CONDUCT.md) and the
+  [security policy](https://github.com/srjohnson1986/soundboard/blob/master/SECURITY.md).
 
 The [wiki](https://github.com/srjohnson1986/soundboard/wiki) mirrors this README
 (as its Home page) and the user guide, architecture, releasing and iOS docs for anyone
@@ -146,7 +149,8 @@ redo what changed.
 
 ## Work on it
 
-Changes go through a GitHub issue, a feature branch and a pull request
+Contributions are welcome: [CONTRIBUTING.md](https://github.com/srjohnson1986/soundboard/blob/master/CONTRIBUTING.md) is the short version of
+this section for someone new. Changes go through a GitHub issue, a feature branch and a pull request
 against `master`. See [Architecture](Architecture) before touching the
 code, and keep `docs/` current in the same pull request. [AGENTS.md](https://github.com/srjohnson1986/soundboard/blob/master/AGENTS.md)
 sums up how to keep Android, the web and iOS in step, and the pull request template
@@ -159,3 +163,14 @@ A "Protect master" ruleset enforces that workflow:
   `docs` check passed and so did all of CI's build jobs (`android`, `web` and
   `coverage`), which a pull request that only changes Markdown skips.
 - Repository admins can bypass the rules in an emergency.
+
+## License
+
+Soundboard is open source under the [Apache License 2.0](https://github.com/srjohnson1986/soundboard/blob/master/LICENSE): you can use, change
+and share it, including in your own communication aids. That covers the sound clips and
+icons in the repository too. [NOTICE](https://github.com/srjohnson1986/soundboard/blob/master/NOTICE) says where those came from, and
+[THIRD_PARTY_NOTICES.md](https://github.com/srjohnson1986/soundboard/blob/master/THIRD_PARTY_NOTICES.md) lists the libraries and fonts it builds
+on, each under its own license.
+
+If you publish a build of your own, give it its own app ID and signing key
+([CONTRIBUTING.md](https://github.com/srjohnson1986/soundboard/blob/master/CONTRIBUTING.md#forks-that-publish-their-own-build)).

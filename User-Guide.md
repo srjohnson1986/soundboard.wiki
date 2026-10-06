@@ -1,4 +1,4 @@
-> Mirrored from [`docs/USER_GUIDE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/USER_GUIDE.md) at `677c7ea`. Edit it there, not here.
+> Mirrored from [`docs/USER_GUIDE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/USER_GUIDE.md) at `f77c1f1`. Edit it there, not here.
 
 # User Guide
 
@@ -312,7 +312,9 @@ the device.
   - Noto Serif
   - **Atkinson Hyperlegible** and **Lexend**: two fonts designed for easy
     reading. Both come with the app under the SIL Open Font License; their
-    license texts are in `assets/licenses/`.
+    license texts are in `assets/licenses/` (on the web, the site's `licenses/`
+    folder), and [THIRD_PARTY_NOTICES.md](https://github.com/srjohnson1986/soundboard/blob/master/THIRD_PARTY_NOTICES.md) lists them with
+    the other libraries the app uses.
 - **Text size:** a smallest and a largest size. All labels on a page share
   one size: the largest that still fits every tile on that page. Pages with
   fewer, bigger tiles get bigger text. A label that doesn't fit even at the
