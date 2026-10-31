@@ -1,4 +1,4 @@
-> Mirrored from [`docs/USER_GUIDE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/USER_GUIDE.md) at `214b3df`. Edit it there, not here.
+> Mirrored from [`docs/USER_GUIDE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/USER_GUIDE.md) at `69bbc81`. Edit it there, not here.
 
 # User Guide
 
