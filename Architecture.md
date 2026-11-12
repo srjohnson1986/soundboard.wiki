@@ -1,4 +1,4 @@
-> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `4d7d476`. Edit it there, not here.
+> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `708a89e`. Edit it there, not here.
 
 # Architecture
 
@@ -1154,6 +1154,12 @@ stopped answering and Karma lost headless Chrome (#279). The timeout turns any s
 that is left into a failure of that one test. Code that must not follow the system's
 animation scale, like the hold to unlock (`HoldToUnlockItem`, timed in frames), can't use
 an animation for its timing.
+
+Flings differ by platform. On iOS, Compose flings the way `UIScrollView` does
+(`CupertinoFlingBehavior`) and drops any fling slower than 500 px/s; the JVM and the
+browser fling at any speed. A test that scrolls must drag far enough to get where it's
+going without a fling. `swipeUp()` across one tile isn't far enough, and on iOS the grid
+barely moved (#354).
 
 **The browser tests' npm packages** (#347). The Wasm test bundles are built by webpack, from
 `build/wasm/node_modules`, which Gradle fills with `kotlinWasmNpmInstall` (`@js-joda/core`,
