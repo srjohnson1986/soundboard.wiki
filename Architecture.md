@@ -1,4 +1,4 @@
-> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `f031442`. Edit it there, not here.
+> Mirrored from [`docs/ARCHITECTURE.md`](https://github.com/srjohnson1986/soundboard/blob/master/docs/ARCHITECTURE.md) at `64b3cb9`. Edit it there, not here.
 
 # Architecture
 

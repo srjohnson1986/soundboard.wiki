@@ -1,4 +1,4 @@
-> Mirrored from [`README.md`](https://github.com/srjohnson1986/soundboard/blob/master/README.md) at `f031442`. Edit it there, not here.
+> Mirrored from [`README.md`](https://github.com/srjohnson1986/soundboard/blob/master/README.md) at `64b3cb9`. Edit it there, not here.
 
 # Soundboard
 
@@ -16,7 +16,10 @@ codebase, so a feature added once reaches every platform.
 - **Speak...:** type any phrase no tile covers and have it read aloud.
 - **Speak Spanish:** give a tile Spanish text and switch the top bar to **ES**: the
   board then speaks it in a Spanish voice, and Show mode shows the Spanish large with
-  the English under it. The board's names and the app stay in English. **Suggest** and **Translate all tiles** fill in the Spanish by translating on the device (offline once its model is downloaded: Android, and Chrome or Edge on a computer), for you to edit.
+  the English under it. The board's names and the app stay in English. Switching to
+  **ES** fills in the Spanish itself: from a built-in phrasebook first, then by
+  translating on the device (offline once its model is downloaded: Android, and Chrome
+  or Edge on a computer). You can edit any of it.
 - **Voice:** choose the voice speaking tiles use, from those on the device that
   work offline, and its speed and pitch.
 - **Show mode:** a tapped tile's words also fill the screen in large white text
